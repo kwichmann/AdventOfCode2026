@@ -9,15 +9,16 @@ waypoints = {"r": 0, "o": 1, "y": 2, "g": 3, "b": 4, "v": 5}
 ins_list = [waypoints[i] for i in instructions]
 
 def get_position(ins_list):
-    current_pos = 0
+    rainbow = 0
+    # Start at red
+    col_pos = 0
     for ins in ins_list:
-        rainbow = current_pos // 6
-        col_pos = current_pos % 6
-        if ins > col_pos:
-            current_pos = rainbow * 6 + ins
-        else:
-            current_pos = (rainbow + 1) * 6 + ins
-    return current_pos
+        # Move to next rainbow?
+        if ins <= col_pos:
+            rainbow += 1
+        # Move to color
+        col_pos = ins
+    return rainbow * 6 + col_pos
 
 print(get_position(ins_list))
 
@@ -28,7 +29,8 @@ new_ins_list = color_count[0] * [0]
 new_ins_list += color_count[5] * [5]
 new_ins_list += color_count[4] * [4]
 new_ins_list += color_count[3] * [3]
-# new_ins_list += color_count[2] * "y" - No yellow!
+# No yellow! This may be specific to my personalized input.
+# new_ins_list += color_count[2] * "y"
 new_ins_list += color_count[1] * [1]
 
 print(get_position(new_ins_list))
