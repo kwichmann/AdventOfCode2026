@@ -64,14 +64,14 @@ def a_star(region, start, goal):
                         open_set.append(neighbor)
     return None
 
-# region = [
-# "###################",
-# "#@#...#@....#@....#",
-# "#.#.#.#.###.#.#####",
-# "#...#.#.#.#.#.#...#",
-# "#.#####.#.#.#.#.#.#",
-# "#....S#...#S#...#S#",
-# "###################"]
+region = [
+"###################",
+"#@#...#@....#@....#",
+"#.#.#.#.###.#.#####",
+"#...#.#.#.#.#.#...#",
+"#.#####.#.#.#.#.#.#",
+"#....S#...#S#...#S#",
+"###################"]
 
 # region = [
 # "#########################",
@@ -81,15 +81,6 @@ def a_star(region, start, goal):
 # "#####.#.#.###.###.#.#.###",
 # "#....S#....S#....S#....S#",
 # "#########################"]
-
-# region = [
-# "#####",
-# "#@#@#",
-# "#.#.#",
-# "#.#.#",
-# "#S#S#",
-# "#####"
-# ]
 
 # Assumes all robots are in their seperate section of the region
 def robot_moves(region):
@@ -113,107 +104,90 @@ print(prod(([(sum(robot_moves(region))) for region in regions])))
 
 # Part 2
 
-# Heuristic is minimum taxi-cab distance
-def h_many(a, b):
-    return min(abs(a - b).sum(axis=1))
+# Assumes each region has the same width
+def split_region(region):
+    width = len(region[0])
+    for col in range(1, width):
+        if all([row[col] == "#" for row in region]):
+            section_width = col
+            break
+    num_sections = width // section_width
+    sections = []
+    for num_section in range(num_sections):
+        section = []
+        for row in region:
+            sub_row = row[num_section * section_width:(num_section + 1) * section_width + 1]
+            section.append(sub_row)
+        sections.append(section)
+    return sections
 
-broadcast_directions = [
-    np.array([-1, 0]),
-    np.array([1, 0]),
-    np.array([0, -1]),
-    np.array([0, 1])
-]
+# Pathfinding several robots by broadcasting
+def broadcast(region):
+    sections = split_region(region)
+    num_robots = len(sections)
+    # Assume square sections
+    section_size = len(sections[0])
+    num_coords = 2 * num_robots
+    # Ignore outer walls for encoding
+    encoding_size = section_size - 2
+    encoding_pwrs = [encoding_size ** n for n in range(num_coords)]
+    
+    def pos_to_encoding(pos):
+        return sum([encoding_pwrs[n] * (pos[n] - 1) for n in range(num_coords)])
 
-def pretty_region(region, robot_pos):
-    for row_num, row in enumerate(region):
-        mod_row = row.replace("@", ".")
-        for n in range(robot_pos.shape[0]):
-            if robot_pos[n, 0] == row_num:
-                mod_row = list(mod_row)
-                mod_row[robot_pos[n, 1]] = "@"
-                mod_row = "".join(mod_row)
-        print(mod_row)
+    def encoding_to_pos(encoding):
+        return [(encoding // encoding_pwrs[n]) % encoding_size + 1 for n in range(num_coords)]
 
-def reconstruct_path(came_from, current):
-    total_path = [current]
-    while current in came_from:
-        current = came_from[current]
-        total_path.insert(0, current)
-    return total_path
+    # Heuristic is maximum taxi-cab distance
+    def h_many(a, b):
+        taxis = [abs(a[2 * n] - b[2 * n]) + abs(a[2 * n + 1] - b[2 * n + 1]) for n in range(num_robots)]
+        return max(taxis)
 
-# Starts and goals are 2 dimensional arrays, the first dimension indexing robots
-def broadcast(region, starts, goals):
-    rows = len(region)
-    cols = len(region[0])
-    num_robots = starts.shape[0]
-    if num_robots != goals.shape[0]:
-        print("Starts and goals must have same length")
-        return None
+    # Robots start at upper left corner
+    start_pos = [1] * num_coords
+    start_enc = pos_to_encoding(start_pos)
+    # Shelter is at lower right corner
+    goal_pos = [section_size - 2] * num_coords
+    goal_enc = pos_to_encoding(goal_pos)
 
-    open_set = {tuple(starts.flatten())}
-    came_from = {}
-    f_score = {tuple(starts.flatten()): h_many(starts, goals)}
-    g_score = {tuple(starts.flatten()): 0}
+    open_set = {start_enc}
+    f_score = {start_enc: h_many(start_pos, goal_pos)}
+    g_score = {start_enc: 0}
     
     while len(open_set) > 0:
-        f_scores = [f_score[point] for point in open_set]
+        f_scores = [f_score[enc] for enc in open_set]
         min_f = min(f_scores)
-        min_points = [point for point in open_set if f_score[point] == min_f]
-        for current in min_points:
-            if current == tuple(goals.flatten()):
-                return reconstruct_path(came_from, current)
+        min_encodings = [enc for enc in open_set if f_score[enc] == min_f]
+        for current_enc in min_encodings:
+            if current_enc == goal_enc:
+                return min_f
+            open_set.remove(current_enc)
+            tentative_g_score = g_score[current_enc] + 1
+            current_pos = encoding_to_pos(current_enc)
 
-            open_set.remove(current)
-            tentative_g_score = g_score[current] + 1
-            current_np = np.array(current).reshape((num_robots, 2))
-
-            for direction in broadcast_directions:
-                robot_pos = current_np + direction
-                free_passages = [region[pos[0]][pos[1]] != "#" for pos in robot_pos]
-                if sum(free_passages) == 0:
+            for direction in [[-1, 0], [1, 0], [0, -1], [0, 1]]:
+                neighbor_pos = current_pos.copy()
+                for robot in range(num_robots):
+                    rob_r, rob_c = current_pos[2 * robot] + direction[0], current_pos[2 * robot + 1] + direction[1]
+                    if sections[robot][rob_r][rob_c] == "#":
+                        continue
+                    neighbor_pos[2 * robot] = rob_r
+                    neighbor_pos[2 * robot + 1] = rob_c
+                neighbor_enc = pos_to_encoding(neighbor_pos)
+                if neighbor_enc == current_enc:
                     continue
-                robot_pos = current_np + np.outer(np.array(free_passages), direction)
-                robot_pos_tup = tuple(robot_pos.flatten())
-                if robot_pos_tup in g_score:
-                    add_open = tentative_g_score < g_score[robot_pos_tup]
+                if neighbor_enc in g_score:
+                    add_neighbor = tentative_g_score < g_score[neighbor_enc]
                 else:
-                    add_open = True
-                if add_open:
-                    came_from[robot_pos_tup] = current
-                    g_score[robot_pos_tup] = tentative_g_score
-                    f_score[robot_pos_tup] = tentative_g_score + h_many(robot_pos, goals)
-                    open_set.add(robot_pos_tup)
+                    add_neighbor = True
+                if add_neighbor:
+                    g_score[neighbor_enc] = tentative_g_score
+                    f_score[neighbor_enc] = tentative_g_score + h_many(neighbor_pos, goal_pos)
+                    open_set.add(neighbor_enc)
     return None
 
-
-
-def split_region(region):
-    dividers = []
-    for col in range(len(region[0])):
-        if all([row[col] == "#" for row in region]):
-            dividers.append(col)
-    num_sections = len(dividers) - 1
-    starts = np.zeros((num_sections, 2), dtype = int)
-    goals = np.zeros((num_sections, 2), dtype = int)
-    for section in range(len(dividers) - 1):
-        left = dividers[section]
-        right = dividers[section + 1]
-        for row_num, row in enumerate(region):
-            for col in range(left, right):
-                if row[col] == "@":
-                    starts[section, 0] = row_num
-                    starts[section, 1] = col
-                if row[col] == "S":
-                    goals[section, 0] = row_num
-                    goals[section, 1] = col
-    return {"starts": starts, "goals": goals}
-
-def num_instructions(region):
-    split = split_region(region)
-    path = broadcast(region, split["starts"], split["goals"])
-    return len(path) - 1
-
 def regions_mult(regions):
-    return prod([num_instructions(region) for region in regions])
+    return prod([broadcast(region) for region in regions])
 
+# Takes about a minute, almost primarily from the region with a large number of robots
 print(regions_mult(regions))
